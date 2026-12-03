@@ -1,0 +1,7 @@
+.git
+.github
+wisecow/
+scripts/
+k8s/
+README.md
+*.log

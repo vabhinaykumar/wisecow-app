@@ -1,28 +1,89 @@
-# Wisecow 
+# Wisecow DevOps Assessment
 
-This repository contains the Wisecow application and its DevOps implementation for the AccuKnox DevOps Trainee Practical Assessment.
+This repository contains the Wisecow application and DevOps implementation for the AccuKnox DevOps Trainee Practical Assessment. The original application is [nyrahul/wisecow](https://github.com/nyrahul/wisecow).
 
-## Project Objectives
+## Objectives
 
-- Containerize the Wisecow application using Docker.
-- Deploy the application on Kubernetes.
-- Configure Kubernetes Service and Ingress.
-- Implement secure TLS communication.
-- Automate Docker image building and deployment using GitHub Actions.
-- Implement Linux system health monitoring.
-- Implement application health checking.
+- Containerize and deploy Wisecow on Kubernetes.
+- Expose the application through a Kubernetes Service.
+- Build and push the image with GitHub Actions.
+- Complete system health monitoring and application health-check scripts.
+- Challenge goals: automate remote deployment and secure public traffic with TLS.
 
-## Original Application
+## Repository contents
 
-https://github.com/nyrahul/wisecow
+- `wisecow.sh` — original Wisecow application script.
+- `app/wisecow.sh` — container runtime version used by the root `Dockerfile`.
+- `LICENSE` — Apache-2.0 license.
+- `Dockerfile` — non-root container image.
+- `k8s/` — Deployment, Service, and TLS Ingress manifests.
+- `.github/workflows/ci-cd.yml` — build/push to GHCR and optional remote deployment from `main`.
+- `scripts/system_health_monitor.py` — CPU, memory, disk, and process-count monitor.
+- `scripts/application_health_checker.py` — HTTP status-based uptime check.
 
-## DevOps Tools
+## Build and run locally
 
-- Docker
-- Kubernetes
-- GitHub Actions
-- GitHub Container Registry
-- Nginx Ingress
-- Cert-Manager
-- Bash
-- Python
+```bash
+docker build -t wisecow:local .
+docker run --rm -p 4499:4499 wisecow:local
+```
+
+Open `http://localhost:4499`. The health checker can check this endpoint:
+
+```bash
+python3 scripts/application_health_checker.py http://localhost:4499/
+```
+
+Run the system monitor (it samples CPU for one second by default):
+
+```bash
+python3 scripts/system_health_monitor.py
+python3 scripts/system_health_monitor.py --cpu-threshold 70 --log-file /tmp/system-health.log
+```
+
+Run the focused health-checker tests:
+
+```bash
+python3 -m unittest discover -s scripts/tests -v
+```
+
+## Kubernetes and TLS
+
+The manifests expect an NGINX Ingress Controller and cert-manager to already be installed in the cluster. Configure a cert-manager `ClusterIssuer` named `letsencrypt-prod`, then replace `wisecow.example.com` in `k8s/ingress.yaml` with a DNS name pointing to the ingress controller. Apply the resources:
+
+```bash
+kubectl apply -k k8s/
+kubectl get pods,svc,ingress,certificates -n wisecow
+```
+
+The Ingress redirects HTTP to HTTPS and requests a certificate into the `wisecow-tls` Secret. TLS terminates at the ingress; traffic from the ingress to the app Service is internal HTTP.
+
+For private GHCR packages, create an image pull Secret in the `wisecow` namespace and reference it in the Deployment. Alternatively, set the published GHCR package visibility to public.
+
+### Local Kubernetes test with Minikube
+
+Minikube lets you test the Deployment and Service locally without a cloud provider. Install [Docker](https://docs.docker.com/engine/install/), [`kubectl`](https://kubernetes.io/docs/tasks/tools/), and [Minikube](https://minikube.sigs.k8s.io/docs/start/), then make sure Docker is running. The cluster needs at least 2 CPUs and 3 GiB of memory. Start it and load the locally built image:
+
+```bash
+minikube start -p wisecow-k8s --driver=docker --cpus=2 --memory=3072
+docker build -t ghcr.io/vabhinaykumar/wisecow-app:latest .
+minikube -p wisecow-k8s image load ghcr.io/vabhinaykumar/wisecow-app:latest
+kubectl --context wisecow-k8s apply -k k8s/
+kubectl --context wisecow-k8s -n wisecow rollout status deployment/wisecow
+```
+
+In another terminal, forward the Service port and test it:
+
+```bash
+kubectl --context wisecow-k8s -n wisecow port-forward service/wisecow 4498:4499
+```
+
+Then open `http://localhost:4498` or run `python3 scripts/application_health_checker.py http://localhost:4498/`. This local setup tests the application, Deployment, and Service over HTTP. It does not provide public TLS; that requires an ingress controller, cert-manager, a `letsencrypt-prod` ClusterIssuer, and a public DNS name.
+
+## GitHub Actions CI/CD
+
+The workflow builds and pushes branch, commit-SHA, and (on the default branch) `latest` tags to `ghcr.io/<owner>/<repository>` on every push.
+
+### Optional remote deployment from GitHub Actions
+
+This is separate from the local Minikube test above. Local Minikube does not need a GitHub secret, and GitHub-hosted runners cannot reach a cluster running only on your computer. To enable remote deployment, add a repository Actions secret named `KUBECONFIG` containing credentials that can manage the `wisecow` namespace; the GitHub-hosted runner must also be able to reach that cluster's API server. Configure ingress DNS, cert-manager, and GHCR image-pull access as described above. Without `KUBECONFIG`, image build/push can still run, but the workflow's deployment job on `main` will fail. Update the workflow's `main` branch condition if the repository uses a different default branch.
