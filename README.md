@@ -1,14 +1,23 @@
 # Wisecow DevOps Assessment
 
-Containerized deployment of [Wisecow] with Kubernetes, TLS ingress, GitHub Actions CI/CD, and two operational scripts.
+This repository contains the Wisecow application and DevOps implementation for the AccuKnox DevOps Trainee Practical Assessment. The original application is [nyrahul/wisecow](https://github.com/nyrahul/wisecow).
+
+## Objectives
+
+- Containerize and deploy Wisecow on Kubernetes.
+- Expose the application through a Kubernetes Service.
+- Build and push the image with GitHub Actions.
+- Complete system health monitoring and application health-check scripts.
+- Challenge goals: automate remote deployment and secure public traffic with TLS.
 
 ## Repository contents
 
-- `app/wisecow.sh` — Wisecow HTTP server source.
-- `app/LICENSE` — upstream Apache-2.0 license.
+- `wisecow.sh` — original Wisecow application script.
+- `app/wisecow.sh` — container runtime version used by the root `Dockerfile`.
+- `LICENSE` — Apache-2.0 license.
 - `Dockerfile` — non-root container image.
 - `k8s/` — Deployment, Service, and TLS Ingress manifests.
-- `.github/workflows/ci-cd.yml` — build/push to GHCR on pushes and deploy from `main`.
+- `.github/workflows/ci-cd.yml` — build/push to GHCR and optional remote deployment from `main`.
 - `scripts/system_health_monitor.py` — CPU, memory, disk, and process-count monitor.
 - `scripts/application_health_checker.py` — HTTP status-based uptime check.
 
@@ -73,9 +82,8 @@ Then open `http://localhost:4498` or run `python3 scripts/application_health_che
 
 ## GitHub Actions CI/CD
 
-The workflow builds and pushes branch, commit-SHA, and (on the default branch) `latest` tags to `ghcr.io/<owner>/<repository>` on every push. Pushes to `main` are then deployed to the configured Kubernetes cluster.
+The workflow builds and pushes branch, commit-SHA, and (on the default branch) `latest` tags to `ghcr.io/<owner>/<repository>` on every push.
 
 ### Optional remote deployment from GitHub Actions
 
 This is separate from the local Minikube test above. Local Minikube does not need a GitHub secret, and GitHub-hosted runners cannot reach a cluster running only on your computer. To enable remote deployment, add a repository Actions secret named `KUBECONFIG` containing credentials that can manage the `wisecow` namespace; the GitHub-hosted runner must also be able to reach that cluster's API server. Configure ingress DNS, cert-manager, and GHCR image-pull access as described above. Without `KUBECONFIG`, image build/push can still run, but the workflow's deployment job on `main` will fail. Update the workflow's `main` branch condition if the repository uses a different default branch.
-
