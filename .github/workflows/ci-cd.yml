@@ -11,49 +11,20 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository }}
+  PUBLISH_IMAGE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
 
 jobs:
-  pull-request-checks:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+  ci-cd:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
-
-      - name: Run application health-check tests
-        run: python -m unittest discover -s scripts/tests -v
-
-      - name: Check Wisecow shell syntax
-        run: bash -n app/wisecow.sh
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build image without publishing
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          load: true
-          tags: wisecow:pull-request
-
-  build-and-push:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -70,6 +41,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
+        if: env.PUBLISH_IMAGE == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -77,6 +49,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate image tags and labels
+        if: env.PUBLISH_IMAGE == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -86,37 +59,34 @@ jobs:
             type=sha,prefix=sha-,format=long
             type=raw,value=latest
 
-      - name: Build and push image
+      - name: Build image
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          push: ${{ env.PUBLISH_IMAGE == 'true' }}
+          load: ${{ env.PUBLISH_IMAGE != 'true' }}
+          tags: ${{ steps.meta.outputs.tags || 'wisecow:ci-test' }}
           labels: ${{ steps.meta.outputs.labels }}
 
-  deploy:
-    needs: build-and-push
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.ENABLE_K8S_DEPLOYMENT == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out manifests
-        uses: actions/checkout@v4
-
       - name: Set up kubectl
+        if: env.PUBLISH_IMAGE == 'true' && vars.ENABLE_K8S_DEPLOYMENT == 'true'
         uses: azure/setup-kubectl@v4
         with:
           version: latest
 
       - name: Configure Kubernetes access
+        if: env.PUBLISH_IMAGE == 'true' && vars.ENABLE_K8S_DEPLOYMENT == 'true'
         uses: azure/k8s-set-context@v4
         with:
           method: kubeconfig
           kubeconfig: ${{ secrets.KUBECONFIG }}
 
       - name: Apply Kubernetes manifests
+        if: env.PUBLISH_IMAGE == 'true' && vars.ENABLE_K8S_DEPLOYMENT == 'true'
         run: kubectl apply -k k8s/
 
       - name: Roll out the image built for this commit
+        if: env.PUBLISH_IMAGE == 'true' && vars.ENABLE_K8S_DEPLOYMENT == 'true'
         run: |
           kubectl set image deployment/wisecow \
             wisecow="${IMAGE_NAME}:sha-${GITHUB_SHA}" \

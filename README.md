@@ -82,7 +82,7 @@ Then open `http://localhost:4498` or run `python3 scripts/application_health_che
 
 ## GitHub Actions CI/CD
 
-The single `ci-cd.yml` workflow handles pull requests, pushes, and manual runs. For pull requests targeting `main` (or manual runs from another branch), it runs the Python tests, checks the shell script, and builds the Docker image without publishing it.
+The single `ci-cd.yml` workflow runs one job for pull requests, pushes, and manual runs. For pull requests targeting `main` (or manual runs from another branch), it runs the Python tests, checks the shell script, and builds the Docker image without publishing it.
 
 When a commit reaches `main` or the workflow is manually run from `main`, it runs the tests, builds, and pushes the image to GHCR with branch, commit-SHA, and `latest` tags.
 
@@ -90,5 +90,5 @@ When a commit reaches `main` or the workflow is manually run from `main`, it run
 
 Remote deployment is optional:
 
-- **Local Minikube:** Leave `ENABLE_K8S_DEPLOYMENT` unset. The remote deploy job is skipped, and no GitHub secret is needed.
+- **Local Minikube:** Leave `ENABLE_K8S_DEPLOYMENT` unset. Remote deployment stays disabled, and no GitHub secret is needed.
 - **Remote cluster:** Set the repository Actions variable `ENABLE_K8S_DEPLOYMENT` to `true` and add a `KUBECONFIG` Actions secret with permission to manage the `wisecow` namespace. The GitHub-hosted runner must be able to reach the cluster API. Configure ingress DNS, cert-manager, and GHCR image-pull access as described above. If the secret is missing or invalid, deployment fails.
